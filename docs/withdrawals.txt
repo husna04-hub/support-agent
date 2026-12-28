@@ -1,0 +1,4 @@
+Withdrawals normally take 2 business days.
+Withdrawals above 5000 USD need a manual review, which takes up to 3 more business days.
+A withdrawal is delayed if identity verification is incomplete.
+If a withdrawal is pending for more than 5 business days, support must create a ticket.

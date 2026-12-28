@@ -1,0 +1,3 @@
+To reset a password, click Forgot Password on the login page. The link expires in 30 minutes.
+Changing the account email needs human approval.
+Support staff must never ask for a customer's password.
