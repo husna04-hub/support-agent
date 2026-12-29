@@ -35,6 +35,13 @@ def log(user_id, tool, result):
             (user_id, tool, json.dumps(result)),
         )
 
+def require_staff(token):
+    expected = os.environ.get("STAFF_TOKEN", "")
+    if not expected or not secrets.compare_digest(
+        token.encode(), expected.encode()
+    ):
+        raise HTTPException(401, "Staff only")
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -69,19 +76,31 @@ def ask(q: Question, x_token: str = Header()):
         log(user_id, "get_my_withdrawals", result)
         return result
 
-    def propose_ticket(withdrawal_id: int) -> dict:
-        """Propose a support ticket for a delayed withdrawal."""
+    def propose_ticket(withdrawal_id: int, concern: str) -> dict:
+        """Propose a ticket for a delayed withdrawal.
+
+        Args:
+            withdrawal_id: ID of the delayed withdrawal.
+            concern: One sentence summarising the customer's concern.
+        """
         with db() as conn:
             row = conn.execute(
-                "SELECT status, requested_on FROM withdrawals "
+                "SELECT status, requested_on, amount_usd FROM withdrawals "
                 "WHERE id = %s AND user_id = %s", (withdrawal_id, user_id)
             ).fetchone()
             if not row or row[0] != "pending" or business_days_since(row[1]) <= 5:
                 result = {"created": False, "reason": "Not eligible"}
             else:
+                summary = (
+                    f"Amount: {row[2]} USD. "
+                    f"Business days pending: {business_days_since(row[1])}. "
+                    f"Identity verified: {verified}. "
+                    f"Customer concern (AI summary): {concern[:200]}"
+                )
                 conn.execute(
-                    "INSERT INTO tickets (withdrawal_id) VALUES (%s) "
-                    "ON CONFLICT (withdrawal_id) DO NOTHING", (withdrawal_id,)
+                    "INSERT INTO tickets (withdrawal_id, summary) "
+                    "VALUES (%s, %s) ON CONFLICT (withdrawal_id) DO NOTHING",
+                    (withdrawal_id, summary),
                 )
                 ticket = conn.execute(
                     "SELECT id, status FROM tickets WHERE withdrawal_id = %s",
@@ -130,11 +149,7 @@ def ask(q: Question, x_token: str = Header()):
 
 @app.post("/approve/{ticket_id}")
 def approve(ticket_id: int, x_staff_token: str = Header()):
-    expected = os.environ.get("STAFF_TOKEN", "")
-    if not expected or not secrets.compare_digest(
-        x_staff_token.encode(), expected.encode()
-    ):
-        raise HTTPException(401, "Staff only")
+    require_staff(x_staff_token)
     with db() as conn:
         row = conn.execute(
             "UPDATE tickets SET status = 'approved' "
@@ -143,3 +158,15 @@ def approve(ticket_id: int, x_staff_token: str = Header()):
     if not row:
         raise HTTPException(404, "No proposed ticket with that ID")
     return {"ticket_id": ticket_id, "status": "approved"}
+
+@app.get("/tickets")
+def list_tickets(x_staff_token: str = Header()):
+    require_staff(x_staff_token)
+    with db() as conn:
+        rows = conn.execute(
+            "SELECT id, withdrawal_id, status, summary FROM tickets ORDER BY id"
+        ).fetchall()
+    return [
+        {"ticket_id": i, "withdrawal_id": w, "status": s, "summary": m}
+        for i, w, s, m in rows
+    ]
