@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Withdrawal support</title>
+<style>
+  :root { --ink:#14253d; --bg:#eef2f6; --card:#fff; --line:#c5d0dd; --go:#0b6e69; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:680px; margin:auto; padding:24px 16px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  h2 { font-size:1.15rem; margin:36px 0 8px; border-top:3px solid var(--ink); padding-top:14px; }
+  label { display:block; margin:12px 0 4px; }
+  select, input, textarea, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:4px; }
+  textarea, input, select { width:100%; background:var(--card); color:var(--ink); }
+  button { background:var(--go); color:#fff; border:0; margin-top:8px; cursor:pointer; }
+  button:disabled { opacity:.5; }
+  .item { background:var(--card); border-left:4px solid var(--go); padding:12px; margin-top:12px; white-space:pre-wrap; }
+  small { display:block; color:#4a5a70; margin-top:8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Withdrawal support</h1>
+  <p>Demo with made-up accounts and test logins.</p>
+
+  <label for="who">Customer</label>
+  <select id="who">
+    <option value="alice-demo-token">Alice</option>
+    <option value="bob-demo-token">Bob</option>
+  </select>
+  <label for="q">Your question</label>
+  <textarea id="q" rows="3" maxlength="500">Why is my withdrawal still pending?</textarea>
+  <button id="ask">Ask</button>
+  <div id="chat" aria-live="polite"></div>
+
+  <h2>Support staff</h2>
+  <label for="staff">Staff token</label>
+  <input id="staff" type="password" autocomplete="off">
+  <button id="load">Show tickets</button>
+  <div id="tickets" aria-live="polite"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+async function call(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Request failed (" + res.status + ")");
+  return data;
+}
+
+// textContent keeps any HTML in answers from running
+function add(parent, text, note) {
+  const box = document.createElement("div");
+  box.className = "item";
+  box.textContent = text;
+  if (note) {
+    const s = document.createElement("small");
+    s.textContent = note;
+    box.appendChild(s);
+  }
+  parent.appendChild(box);
+  return box;
+}
+
+$("who").onchange = () => $("chat").replaceChildren();
+
+$("ask").onclick = async () => {
+  const question = $("q").value.trim();
+  if (!question) return;
+  $("ask").disabled = $("who").disabled = true;
+  $("chat").replaceChildren();
+  add($("chat"), "Checking…");
+  try {
+    const d = await call("/ask", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-token": $("who").value },
+      body: JSON.stringify({ question })
+    });
+    $("chat").replaceChildren();
+    add($("chat"), d.answer || "No answer. Please try again.",
+        "Tools used: " + (d.tool_calls.join(", ") || "none"));
+  } catch (e) {
+    $("chat").replaceChildren();
+    add($("chat"), e.message);
+  }
+  $("ask").disabled = $("who").disabled = false;
+};
+
+async function loadTickets() {
+  const headers = { "x-staff-token": $("staff").value };
+  try {
+    const list = await call("/tickets", { headers });
+    $("tickets").replaceChildren();
+    if (!list.length) add($("tickets"), "No tickets yet.");
+    for (const t of list) {
+      const box = add($("tickets"),
+        "Ticket " + t.ticket_id + " (" + t.status + ")\n" + (t.summary || "No summary"));
+      if (t.status === "proposed") {
+        const b = document.createElement("button");
+        b.textContent = "Approve ticket";
+        b.style.display = "block";
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            await call("/approve/" + t.ticket_id, { method: "POST", headers });
+            loadTickets();
+          } catch (e) { add(box, e.message); b.disabled = false; }
+        };
+        box.appendChild(b);
+      }
+    }
+  } catch (e) {
+    $("tickets").replaceChildren();
+    add($("tickets"), e.message);
+  }
+}
+$("load").onclick = loadTickets;
+</script>
+</body>
+</html>
