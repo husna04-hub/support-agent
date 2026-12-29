@@ -70,6 +70,7 @@ def ask(q: Question, x_token: str = Header()):
     if not user:
         raise HTTPException(401, "Invalid token")
     user_id, verified = user
+    check_limit(user_id)
     tool_calls = []
 
     def get_my_withdrawals() -> dict:
