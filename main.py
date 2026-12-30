@@ -71,6 +71,7 @@ def ask(q: Question, x_token: str = Header()):
         raise HTTPException(401, "Invalid token")
     user_id, verified = user
     check_limit(user_id)
+    start = time.time()
     tool_calls = []
 
     def get_my_withdrawals() -> dict:
@@ -187,6 +188,20 @@ def ask(q: Question, x_token: str = Header()):
                 "INSERT INTO chat_messages (user_id, question, answer) "
                 "VALUES (%s, %s, %s)", (user_id, q.question, answer.text)
             )
+    usage = answer.usage_metadata
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO usage_logs "
+            "(user_id, model, seconds, input_tokens, output_tokens) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (
+                user_id,
+                "gemini-3.5-flash-lite",
+                time.time() - start,
+                usage.prompt_token_count if usage else None,
+                usage.candidates_token_count if usage else None,
+            ),
+        )
     return {"answer": answer.text, "tool_calls": tool_calls, "sources": rows}
 
 @app.post("/approve/{ticket_id}")
