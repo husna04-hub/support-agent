@@ -44,7 +44,7 @@ docker build -t support-agent .
 docker run --rm -p 8000:8000 --env-file .env support-agent
 ```
 
-The database needs the pgvector extension and the tables `doc\_chunks`, `users`, `withdrawals`, `tickets`, `tool\_logs` and `chat\_messages`. Policy changes pushed to `docs/` are imported by GitHub Actions. The last 3 exchanges are kept per user as chat memory. Run `ingest.py` to load the files in `docs/`.
+Run `schema.sql` on a new PostgreSQL database, then `ingest.py` to load the files in `docs/`. Policy changes pushed to `docs/` are imported by GitHub Actions. The last 3 exchanges are kept per user as chat memory. 
 
 ## Limitations
 
